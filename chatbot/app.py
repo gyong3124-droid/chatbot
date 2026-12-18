@@ -44,48 +44,80 @@ def request_openrouter(messages, api_key, model):
     payload = {
         "model": model,
         "messages": messages,
-        "stream": True,
+        "stream": False,
     }
-    response = requests.post(
-        OPENROUTER_URL,
-        headers=headers,
-        json=payload,
-        stream=True,
-        timeout=(10, 180),
-    )
     try:
-        response.raise_for_status()
+        response = requests.post(
+            OPENROUTER_URL,
+            headers=headers,
+            json=payload,
+            timeout=(10, 180),
+        )
+    except requests.exceptions.RequestException as error:
+        raise RuntimeError(
+            "OpenRouter에 연결하지 못했습니다. 네트워크를 확인해주세요."
+        ) from error
 
-        for raw_line in response.iter_lines(decode_unicode=True):
-            if not raw_line or not raw_line.startswith("data:"):
-                continue
+    try:
+        try:
+            data = response.json()
+        except ValueError as error:
+            raise RuntimeError(
+                f"OpenRouter가 JSON이 아닌 응답을 보냈습니다. "
+                f"(HTTP {response.status_code})"
+            ) from error
 
-            data = raw_line.removeprefix("data:").strip()
-            if data == "[DONE]":
-                break
+        if not isinstance(data, dict):
+            raise RuntimeError("OpenRouter가 예상하지 못한 응답을 보냈습니다.")
 
-            try:
-                event = json.loads(data)
-            except json.JSONDecodeError as error:
-                raise RuntimeError(
-                    "OpenRouter 응답을 해석하지 못했습니다."
-                ) from error
+        api_error = data.get("error")
+        if api_error:
+            if isinstance(api_error, dict):
+                message = api_error.get("message", "요청 실패")
+            else:
+                message = str(api_error)
+            raise RuntimeError(
+                f"OpenRouter 오류 (HTTP {response.status_code}): {message}"
+            )
 
-            if event.get("error"):
-                raise RuntimeError(
-                    event["error"].get(
-                        "message", "OpenRouter 요청에 실패했습니다."
-                    )
+        if not response.ok:
+            raise RuntimeError(
+                f"OpenRouter 요청에 실패했습니다. (HTTP {response.status_code})"
+            )
+
+        choices = data.get("choices")
+        if (
+            not isinstance(choices, list)
+            or not choices
+            or not isinstance(choices[0], dict)
+        ):
+            raise RuntimeError(
+                "OpenRouter가 답변을 반환하지 않았습니다. "
+                "다른 모델로 다시 시도해주세요."
+            )
+
+        choice = choices[0]
+        choice_error = choice.get("error")
+        if choice_error or choice.get("finish_reason") == "error":
+            if isinstance(choice_error, dict):
+                message = choice_error.get("message", "모델 응답 오류")
+            else:
+                message = (
+                    str(choice_error) if choice_error else "모델 응답 오류"
                 )
+            raise RuntimeError(f"OpenRouter 모델 오류: {message}")
 
-            choices = event.get("choices", [])
-            if choices:
-                delta = choices[0].get("delta", {})
-                content = delta.get("content")
-                if content:
-                    yield content
+        message = choice.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, str) or not content.strip():
+            raise RuntimeError(
+                "OpenRouter가 빈 답변을 반환했습니다. "
+                "다른 모델로 다시 시도해주세요."
+            )
     finally:
         response.close()
+
+    yield content
 
 
 def profile_text(profile):
