@@ -35,10 +35,10 @@ def request_openrouter(messages, api_key, model):
         "Content-Type": "application/json",
     }
     referer = get_secret("OPENROUTER_SITE_URL")
-    title = get_secret("OPENROUTER_APP_NAME", "학생 진로 상담 봇")
-    if referer:
+    title = get_secret("OPENROUTER_APP_NAME", "Student Counseling Bot")
+    if referer and referer.isascii():
         headers["HTTP-Referer"] = referer
-    if title:
+    if title and title.isascii():
         headers["X-Title"] = title
 
     payload = {
