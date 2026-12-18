@@ -10,6 +10,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PROFILE_PATH = os.path.join(BASE_DIR, "student_profile.json")
 HISTORY_PATH = os.path.join(BASE_DIR, "counsel_history.json")
 HTML_PATH = os.path.join(BASE_DIR, "counsel_bot.html")
+CSS_PATH = os.path.join(BASE_DIR, "style.css")
 DEFAULT_PROFILE = {}
 
 
@@ -72,6 +73,18 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/style.css":
+            try:
+                with open(CSS_PATH, "rb") as file:
+                    body = file.read()
+            except FileNotFoundError:
+                self.send_error(404, "style.css not found")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/css; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
