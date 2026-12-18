@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>학생 상담 봇</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f3f5f8;color:#172033}
+main{display:grid;grid-template-columns:minmax(240px,36%) 1fr;gap:16px;max-width:1100px;margin:auto;padding:18px;height:100vh}
+.panel{background:#fff;border-radius:14px;padding:18px;box-shadow:0 4px 18px #0001;display:flex;flex-direction:column;min-height:0}
+h1,h2{margin:0 0 14px;font-size:20px}
+label{font-size:13px;font-weight:700;margin:10px 0 5px}
+input,textarea,button{font:inherit}
+input,textarea{width:100%;border:1px solid #ccd3df;border-radius:8px;padding:10px;background:#fafbfc}
+textarea{resize:vertical}
+#profile textarea{min-height:70px}
+button{border:0;border-radius:8px;padding:10px 13px;background:#3157d5;color:#fff;font-weight:700;cursor:pointer}
+button:hover{background:#2446bd}
+button:disabled{opacity:.55;cursor:not-allowed}
+#saveProfile,#download{margin-top:12px}
+#chat{flex:1;overflow-y:auto;padding:10px;background:#f8f9fc;border-radius:10px;margin-bottom:12px}
+.msg{max-width:88%;padding:10px 12px;margin:7px 0;border-radius:10px;white-space:pre-wrap;line-height:1.45}
+.user{margin-left:auto;background:#3157d5;color:#fff}
+.bot{background:#e9edf5}
+.time{display:block;font-size:11px;opacity:.65;margin-top:4px}
+.quick{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.quick button{background:#e7ebf5;color:#24304a}
+.quick button:hover{background:#d8deed}
+.send{display:flex;gap:8px}
+.send input{flex:1}
+.status{font-size:13px;color:#59637a;min-height:18px;margin:8px 0}
+@media(max-width:700px){main{grid-template-columns:1fr;height:auto}.panel{min-height:520px}}
+</style>
+</head>
+<body>
+<main>
+<section class="panel" id="profile">
+<h1>학생 프로필</h1>
+<label for="school">학교</label><input id="school" placeholder="예: OO고등학교">
+<label for="studentId">고유 학번</label><input id="studentId" placeholder="예: 20260001">
+<button id="loadProfile">학교·학번으로 불러오기</button>
+<label for="major">희망 학과</label><input id="major" placeholder="예: 컴퓨터공학과">
+<label for="strength">강점 과목</label><input id="strength" placeholder="예: 수학, 정보">
+<label for="activity">세특/동아리 키워드</label><textarea id="activity" placeholder="예: 알고리즘 동아리, 데이터 분석"></textarea>
+<label for="concern">현재 고민</label><textarea id="concern" placeholder="현재 고민을 적어주세요"></textarea>
+<button id="saveProfile">프로필 파일 저장</button>
+<div class="status" id="profileStatus"></div>
+</section>
+<section class="panel">
+<h2>진로 상담</h2>
+<div id="chat" aria-live="polite"></div>
+<div class="quick">
+<button data-question="내 프로필을 바탕으로 세특에 넣을 활동과 표현을 추천해줘.">세특 추천</button>
+<button data-question="내 프로필을 바탕으로 면접 질문 5개와 모범 답변을 만들어줘.">면접 질문</button>
+<button data-question="내 관심 분야와 현재 고민에 맞는 독서 책 5권을 추천해줘.">독서 추천</button>
+</div>
+<div class="send">
+<input id="question" placeholder="질문을 입력하세요" autocomplete="off">
+<button id="send">전송</button>
+</div>
+<div class="status" id="chatStatus"></div>
+<button id="download">상담 기록 텍스트 저장</button>
+</section>
+</main>
+<script>
+const chat=document.querySelector("#chat"), question=document.querySelector("#question");
+const send=document.querySelector("#send"), status=document.querySelector("#chatStatus");
+const fields={school:"school",student_id:"studentId",major:"major",strength:"strength",activity:"activity",concern:"concern"};
+let records=[];
+function addMessage(text,type,time=""){
+  const el=document.createElement("div");
+  el.className=`msg ${type}`;
+  el.textContent=text;
+  if(time){const t=document.createElement("span");t.className="time";t.textContent=time;el.append(t)}
+  chat.append(el);chat.scrollTop=chat.scrollHeight;
+}
+async function loadData(){
+  try{
+    const profile=await fetch("/api/profile").then(r=>r.json());
+    Object.entries(fields).forEach(([key,id])=>document.querySelector("#"+id).value=profile[key]||"");
+    records=await fetch("/api/history").then(r=>r.json());
+    records.forEach(x=>{addMessage(x.question,"user",x.time);addMessage(x.answer,"bot",x.time)});
+  }catch(e){status.textContent="데이터를 불러오지 못했습니다."}
+}
+document.querySelector("#saveProfile").onclick=async()=>{
+  const profile={};
+  Object.entries(fields).forEach(([key,id])=>profile[key]=document.querySelector("#"+id).value.trim());
+  const p=document.querySelector("#profileStatus");
+  try{
+    const r=await fetch("/api/profile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(profile)});
+    p.textContent=r.ok?"프로필이 저장되었습니다.":"저장에 실패했습니다.";
+  }catch(e){p.textContent="저장에 실패했습니다."}
+};
+document.querySelector("#loadProfile").onclick=async()=>{
+  const school=document.querySelector("#school").value.trim();
+  const student_id=document.querySelector("#studentId").value.trim();
+  const p=document.querySelector("#profileStatus");
+  if(!school||!student_id){p.textContent="학교와 고유 학번을 입력해주세요.";return}
+  try{
+    const r=await fetch(`/api/profile?school=${encodeURIComponent(school)}&student_id=${encodeURIComponent(student_id)}`);
+    const profile=await r.json();
+    if(!r.ok)throw new Error(profile.error||"불러오기 실패");
+    Object.entries(fields).forEach(([key,id])=>document.querySelector("#"+id).value=profile[key]||"");
+    p.textContent="프로필을 불러왔습니다.";
+  }catch(e){p.textContent=e.message||"불러오기 실패"}
+};
+async function counsel(text){
+  if(!text.trim())return;
+  addMessage(text,"user");
+  question.value="";send.disabled=true;status.textContent="답변을 기다리는 중...";
+  try{
+    const r=await fetch("/api/counsel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question:text,school:document.querySelector("#school").value.trim(),student_id:document.querySelector("#studentId").value.trim()})});
+    const data=await r.json();
+    if(!r.ok)throw new Error(data.error||"요청 실패");
+    const time=new Date().toISOString();
+    addMessage(data.answer,"bot",time);
+    records.push({time,question:text,answer:data.answer});
+    status.textContent="";
+  }catch(e){status.textContent=e.message||"요청에 실패했습니다."}
+  finally{send.disabled=false;question.focus()}
+}
+send.onclick=()=>counsel(question.value);
+question.onkeydown=e=>{if(e.key==="Enter")counsel(question.value)};
+document.querySelectorAll("[data-question]").forEach(b=>b.onclick=()=>counsel(b.dataset.question));
+document.querySelector("#download").onclick=()=>{
+  const text=records.map(x=>`[${x.time||""}]\n질문: ${x.question||""}\n답변: ${x.answer||""}`).join("\n\n");
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));
+  a.download="counsel_history.txt";a.click();URL.revokeObjectURL(a.href);
+};
+loadData();
+</script>
+</body>
+</html>
